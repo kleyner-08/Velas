@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827">
+<title>Lector de velas 1M</title>
+<style>
+:root{--bg:#101827;--card:#19263a;--tx:#f3f7ff;--mu:#a8b8ce;--up:#45d6a0;--dn:#ff7185;--wait:#f4c66a;--line:#344762;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0 auto;max-width:520px;padding:14px;background:radial-gradient(ellipse at top,#203653 0%,#101827 58%);background-attachment:fixed;color:var(--tx);font:16px/1.5 system-ui,sans-serif}
+.c{background:linear-gradient(145deg,#1d2d44,#172337);border:1px solid #30445f;border-radius:16px;padding:15px;margin-top:13px;box-shadow:0 8px 24px #07101e55}
+button,.btn,select,input{display:block;width:100%;padding:14px;margin-top:10px;border-radius:12px;border:1px solid #3a506d;background:#263a55;color:var(--tx);font:600 1rem system-ui;text-align:center}
+button{cursor:pointer;transition:transform .15s ease,filter .15s ease}button:not(:disabled):active{transform:scale(.985)}button:disabled{opacity:.4}video,img{width:100%;border-radius:13px;margin-top:10px;border:1px solid #3a506d}
+#clock,#sig{font-weight:850;text-align:center;letter-spacing:.02em}#clock{font-size:2.2rem;color:#8fe2ff}#sig{font-size:2.8rem;line-height:1.2;margin:4px 0 10px}
+.mu{color:var(--mu);font-size:.91rem;white-space:pre-line;overflow-wrap:anywhere}label.btn{background:#263a55;border:1px solid #3a506d;border-radius:12px;color:var(--tx);font-weight:650;text-align:center;cursor:pointer}[hidden]{display:none!important}
+</style></head><body>
+<header class="c"><div style="font-size:.78rem;color:#8fe2ff;font-weight:800;letter-spacing:.12em">ANÁLISIS TÉCNICO VISUAL</div><div style="font-size:1.35rem;font-weight:850">Lector de velas 1M</div><div class="mu">Lectura estructurada · doble revisión · filtro de contradicciones</div></header>
+<div class="c"><div id="clock"></div><div class="mu">Segundos para el cierre de la vela</div></div>
+<button id="cam">📷 Abrir cámara</button>
+<video id="vid" autoplay playsinline muted hidden></video>
+<button id="shot" hidden>Tomar y analizar</button>
+<label class="btn" for="file">Subir captura</label><input id="file" type="file" accept="image/*" hidden>
+<img id="prev" hidden alt="Gráfico analizado">
+<div class="c" id="out" hidden><div id="sig"></div><div id="det" class="mu"></div>
+<div class="mu" id="recordHint">Las señales ESPERAR no se incluyen en el registro de operaciones.</div><button id="ok" hidden>✅ Acertó</button><button id="no" hidden>❌ Falló</button></div>
+<div class="c"><b>Registro</b><div id="stats" class="mu"></div><button id="exp">Copiar registro</button></div>
+<div class="c"><b>Ajustes</b>
+<input id="key" type="password" placeholder="Pega tu clave de Gemini">
+<select id="model"><option>gemini-3.8-flash</option><option>gemini-3.6-flash</option><option>gemini-3.5-flash-lite</option></select></div>
+<script>
+const $=i=>document.getElementById(i);
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let log=get('log',[]),last=null,busy=false,stream=null;
+$('key').value=get('key','');$('model').value=get('model','gemini-3.8-flash');
+$('key').onchange=()=>put('key',$('key').value.trim());
+$('model').onchange=()=>put('model',$('model').value);
+const P=`Eres un analista técnico visual especializado en velas japonesas de 1 minuto. Analiza la imagen para práctica en demo. No tienes datos OHLC reales ni imágenes anteriores: usa únicamente lo visible. Tu objetivo es evitar lecturas precipitadas; no necesitas producir una operación. La vela del extremo derecho puede estar abierta y NO confirma nada hasta cerrar. La señal, si existe, es para la vela de 1 minuto posterior al cierre de la vela actual.
+
+MÉTODO OBLIGATORIO:
+1. CALIDAD: determina si el área del gráfico, las velas recientes, sus cuerpos y mechas se ven con nitidez. Ignora menús, botones y textos ajenos al gráfico. Si hay pocas velas o están borrosas, reduce claridad o devuelve ESPERAR.
+2. MAPA DE VELAS: recorre el historial visible; describe la secuencia de las últimas 8-15 velas legibles, distinguiendo la vela actual abierta. Observa cuerpos relativos, mechas, solapamiento, velas de impulso, pausas y cambios de ritmo. No inventes OHLC ni indicadores.
+3. ESTRUCTURA: clasifica tendencia (máximos/mínimos crecientes o decrecientes) o rango. Identifica último impulso, retroceso y si el precio está cerca de un extremo/zona o en mitad del rango. No declares un cambio de tendencia por una o dos velas contrarias.
+4. ZONAS: usa solo soportes/resistencias realmente visibles. Evalúa distancia aproximada, rechazos repetidos, ruptura con cierre y retesteo. Si no se ven niveles, dilo; no inventes líneas ni precios.
+5. MOMENTUM Y AGOTAMIENTO: distingue impulso fuerte de movimiento extendido. Tras varias velas grandes en una dirección, considera riesgo de agotamiento/rebote y evita perseguir el movimiento tarde. Una vela verde después de una caída no confirma giro; una roja después de un rebote tampoco confirma por sí sola continuación bajista.
+6. PATRONES: aplica geometría y contexto de la guía. No nombres patrones dudosos. Ningún patrón aislado debe decidir la operación.
+7. DOS ESCENARIOS: escribe el mejor argumento para CALL y el mejor para PUT, incluso si uno es débil. Explica qué evidencia invalida cada escenario. Busca contradicciones.
+8. FILTRO DE ENTRADA: CALL solo si hay evidencia alcista reciente y coherente, sin resistencia inmediata ni contradicción importante. PUT solo si hay evidencia bajista reciente y coherente, sin soporte inmediato ni contradicción importante. Si el movimiento está extendido, hay rebote sin confirmar, la vela actual sigue abierta sin información suficiente, el precio está en zona conflictiva o ambos escenarios son plausibles, elige ESPERAR.
+9. CALIDAD: alta solo con imagen clara, estructura definida, confluencia de al menos dos evidencias independientes y sin contradicción relevante. Media si la lectura es razonable pero falta confirmación o hay un riesgo visible. Baja si hay ambigüedad; con claridad baja la señal obligatoria es ESPERAR. No conviertas una puntuación subjetiva en probabilidad matemática.
+
+Devuelve SOLO JSON válido. Los valores de senal deben ser exactamente CALL, PUT o ESPERAR:
+{"legible":true,"senal":"ESPERAR","claridad":"media","tendencia":"bajista","patron":"ninguno","velas":"secuencia reciente y estado de vela derecha","estructura":"impulso, retroceso, rango o giro; ubicación del precio","zonas":"solo niveles visibles","momentum":"fuerte, moderado, débil o agotado con motivo","caso_call":"mejor argumento alcista","caso_put":"mejor argumento bajista","a_favor":"argumentos de la señal elegida","en_contra":"riesgos y contradicciones","motivo":"razón principal y condición que falta para confirmar","calidad_imagen":"buena|regular|mala"}.
+Si no se puede leer, devuelve {"legible":false,"senal":"ESPERAR","claridad":"baja","motivo":"...","calidad_imagen":"mala"}. No agregues texto fuera del JSON.`
+const KB=`
+GUÍA DE REFERENCIA (aplica un patrón solo si se cumple su forma Y su contexto):
+Martillo: cuerpo pequeño en la parte superior, mecha inferior de aproximadamente 2 cuerpos o más y mecha superior corta; tras caída o en soporte puede favorecer subida. La misma forma tras subida es hombre colgado y requiere confirmación bajista.
+Estrella fugaz: cuerpo pequeño en la parte inferior, mecha superior larga y mecha inferior corta; tras subida o en resistencia puede favorecer bajada. Tras caída, una forma similar es martillo invertido y requiere confirmación.
+Envolvente: el cuerpo de la segunda vela cubre por completo el cuerpo de la anterior, que debe ser de color contrario; tiene más valor cerca del final de un movimiento o una zona.
+Harami: cuerpo pequeño dentro del cuerpo anterior; indica pausa/pérdida de fuerza, no giro confirmado.
+Penetrante / nube oscura: la segunda vela cierra más allá de la mitad del cuerpo de la primera, con dirección contraria.
+Doji: apertura y cierre casi iguales; indecisión. Libélula rechaza abajo; lápida rechaza arriba. No es señal por sí solo.
+Peonza: cuerpo pequeño con mechas a ambos lados; indecisión.
+Marubozu: cuerpo grande con mechas muy pequeñas; impulso, salvo llegada a zona fuerte o agotamiento.
+Estrella del amanecer / atardecer: vela amplia, vela pequeña y vela contraria que recupera/pierde más de la mitad del cuerpo inicial.
+Tres soldados / cuervos: tres velas consecutivas de cuerpos consistentes en la misma dirección; cuerpos exagerados pueden indicar extensión.
+Pinzas: dos máximos o mínimos próximos con rechazo visible.
+Zonas: ganan relevancia con varios rechazos/reacciones visibles. Ruptura válida requiere cierre del cuerpo fuera; una mecha sola no confirma. Soporte roto puede actuar como resistencia y viceversa.
+Tendencia: máximos y mínimos crecientes = alcista; decrecientes = bajista. En rango, los bordes importan más; en el centro del rango normalmente ESPERAR.
+Doble techo/suelo, hombro-cabeza-hombro, triángulos, banderas y cuñas: no declarar confirmación hasta ruptura visible. Si no se ve suficiente historial, no afirmar que existen.
+Indicadores: medias, RSI, MACD, estocástico o Bollinger solo si aparecen claramente en la captura; nunca inventarlos.
+SCRIPT DEL USUARIO (usa solo lo que se VEA en la imagen; no calcules ni inventes líneas):
+Líneas blancas: último máximo y mínimo de giro (resistencia y soporte) y máximos/mínimos de 10 a 200 velas. Varias juntas forman una zona fuerte.
+Línea roja gruesa: máximo de 15 minutos (resistencia). Línea verde gruesa: mínimo de 15 minutos (soporte).
+Triángulo COMPRA o VENDE: cruce de medias. En la vela reciente puede desaparecer; es solo un argumento más y no vale contra una zona fuerte.
+REGLA DE PRIORIDAD: la calidad de imagen y la lectura verificable tienen prioridad sobre cualquier patrón. No rellenes datos ausentes. Si dos interpretaciones son plausibles, baja la claridad y usa ESPERAR.`
+const left=()=>60-new Date().getSeconds();
+function tick(){
+ $('clock').textContent=left()+' s';
+ const ready=last&&Date.now()>last.end;
+ $('ok').hidden=$('no').hidden=!last;$('ok').disabled=$('no').disabled=!ready;
+}
+setInterval(tick,300);
+function stats(){
+ const line=(n,a)=>n+': '+(a.length?a.filter(x=>x.w).length+' de '+a.length+' ('+Math.round(a.filter(x=>x.w).length*100/a.length)+' %)':'sin datos');
+ $('stats').textContent=[line('Total',log),line('CALL',log.filter(x=>x.s==='CALL')),line('PUT',log.filter(x=>x.s==='PUT')),...[...new Set(log.map(x=>x.p))].map(p=>line(p,log.filter(x=>x.p===p)))].join('\n');
+}
+stats();
+function show(s,d){
+ $('out').hidden=false;
+ $('sig').textContent=s;
+ $('sig').style.color=s.includes('CALL')?'var(--up)':s.includes('PUT')?'var(--dn)':s==='ESPERAR'?'var(--wait)':'';
+ $('det').textContent=d||'';
+}
+function parseModelJSON(raw){
+ const clean=raw.replace(/```(?:json)?/gi,'').replace(/```/g,'').trim();
+ const first=clean.indexOf('{'),lastBrace=clean.lastIndexOf('}');
+ if(first<0||lastBrace<first)throw new Error('La respuesta del modelo no contiene JSON válido.');
+ return JSON.parse(clean.slice(first,lastBrace+1));
+}
+function safeText(v,fallback='No especificado'){
+ return typeof v==='string'&&v.trim()?v.trim():fallback;
+}
+async function analyze(src,w,h){
+ const key=$('key').value.trim();
+ if(!key)return show('!','Pega tu clave en Ajustes.');
+ if(busy)return;
+ busy=true;last=null;
+ const close=Date.now()+left()*1000,start=Date.now();
+ const c=document.createElement('canvas'),k=Math.min(1,2400/Math.max(w,h));
+ c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
+ c.getContext('2d').drawImage(src,0,0,c.width,c.height);
+ const url=c.toDataURL('image/jpeg',.96);$('prev').src=url;$('prev').hidden=false;
+ if(w<650||h<350){
+  show('!','Captura pequeña. Usa una imagen más grande y nítida para distinguir las velas recientes.');
+  busy=false;return;
+ }
+ show('…','Primera lectura: velas, estructura, momentum y zonas.');
+ const endpoint='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent($('model').value)+':generateContent';
+ const imagePart={inline_data:{mime_type:'image/jpeg',data:url.split(',')[1]}};
+ async function ask(parts){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
+  try{
+   const r=await fetch(endpoint,{method:'POST',signal:controller.signal,
+    headers:{'Content-Type':'application/json','x-goog-api-key':key},
+    body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json',temperature:0.1,thinkingConfig:{thinkingLevel:'low'}}})});
+   const j=await r.json();
+   if(!r.ok)throw new Error(r.status===429?'Límite de solicitudes de Gemini alcanzado.':'Error '+r.status+': '+(j.error?.message||''));
+   const raw=j.candidates?.[0]?.content?.parts?.filter(x=>x.text&&!x.thought).map(x=>x.text).join('');
+   if(!raw)throw new Error('Gemini no devolvió una respuesta válida.');
+   return parseModelJSON(raw);
+  }finally{clearTimeout(timer);}
+ }
+ try{
+  const first=await ask([{text:P+KB},imagePart]);
+  const valid=['CALL','PUT','ESPERAR'];
+  if(first.legible!==true||!valid.includes(first.senal)){
+   show('⏸ ESPERAR','La primera lectura no pudo confirmar el gráfico.\n'+safeText(first.motivo,'Prueba una captura más clara.'));
+   return;
+  }
+  show('…','Segunda revisión: comprobando la lectura y buscando motivos para NO entrar.');
+  const reviewer=`Actúa como revisor técnico independiente. Vuelve a examinar la imagen desde cero; no aceptes la conclusión inicial por autoridad. Comprueba especialmente si se confundió un rebote con giro, un retroceso con continuación, una vela abierta con una vela cerrada, o si hay soporte/resistencia inmediata. Si la imagen no sustenta claramente CALL/PUT, responde ESPERAR. Solo valida CALL/PUT si coincide con tu lectura independiente y no hay contradicción importante. Devuelve exclusivamente JSON: {"senal_revision":"CALL|PUT|ESPERAR","claridad_revision":"alta|media|baja","coincide":true,"riesgo_principal":"...","motivo_revision":"..."}. Lectura inicial a auditar: ${JSON.stringify(first)}`;
+  let second;
+  try{second=await ask([{text:reviewer},imagePart]);}
+  catch(err){
+   show('⏸ ESPERAR','No se pudo completar la segunda revisión. Para no confiar en una sola lectura, no se emite señal.\n'+err.message);
+   return;
+  }
+  const review=['CALL','PUT','ESPERAR'].includes(second.senal_revision)?second.senal_revision:'ESPERAR';
+  const c1=first.claridad, c2=second.claridad_revision;
+  let signal=first.senal;
+  if(review!==first.senal||c1==='baja'||c2!=='alta'&&c2!=='media'||second.coincide===false)signal='ESPERAR';
+  if(first.senal==='ESPERAR')signal='ESPERAR';
+  const late=Date.now()>close;
+  const details=[
+   'Doble revisión: '+(review===first.senal&&signal!=='ESPERAR'?'coinciden':'sin confirmación suficiente'),
+   'Claridad inicial: '+safeText(c1,'baja')+' · Revisión: '+safeText(c2,'baja'),
+   'Tendencia: '+safeText(first.tendencia,'indeterminada'),
+   'Velas: '+safeText(first.velas),
+   'Estructura: '+safeText(first.estructura),
+   'Momentum: '+safeText(first.momentum),
+   'Patrón: '+safeText(first.patron,'ninguno'),
+   'Zonas: '+safeText(first.zonas),
+   'Caso CALL: '+safeText(first.caso_call),
+   'Caso PUT: '+safeText(first.caso_put),
+   'A favor: '+safeText(first.a_favor),
+   'En contra: '+safeText(first.en_contra),
+   'Riesgo de revisión: '+safeText(second.riesgo_principal),
+   'Motivo: '+safeText(first.motivo)
+  ].join('\n');
+  show(signal==='CALL'?'▲ CALL':signal==='PUT'?'▼ PUT':'⏸ ESPERAR',details+(late?'\nLLEGÓ TARDE: no se registra':''));
+  if(!late&&signal!=='ESPERAR'&&c1!=='baja'&&(c2==='alta'||c2==='media')){
+   last={s:signal,p:safeText(first.patron,'ninguno'),end:close+60000};
+  }
+ }catch(e){
+  show('!',e.name==='AbortError'?'El análisis tardó demasiado. Intenta otra vez.':e.message);
+ }finally{busy=false;}
+}
+$('cam').onclick=async()=>{
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
+  $('vid').srcObject=stream;$('vid').hidden=$('shot').hidden=false;}
+ catch(e){show('!','No pude abrir la cámara. Revisa el permiso y que la página use https.')}
+};
+$('shot').onclick=()=>{const v=$('vid');if(v.videoWidth)analyze(v,v.videoWidth,v.videoHeight)};
+$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f){const b=await createImageBitmap(f);analyze(b,b.width,b.height)}};
+const mark=w=>{if(!last)return;log.push({s:last.s,p:last.p,w,t:new Date().toLocaleString()});last=null;put('log',log);stats()};
+$('ok').onclick=()=>mark(true);$('no').onclick=()=>mark(false);
+$('exp').onclick=async()=>{try{await navigator.clipboard.writeText(log.map(x=>[x.t,x.s,x.p,x.w?'acertó':'falló'].join(';')).join('\n'));$('exp').textContent='Copiado'}catch(e){$('exp').textContent='No se pudo copiar'}};
+</script></body></html>
